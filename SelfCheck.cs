@@ -30,6 +30,12 @@ namespace Tezgah
                 var warnings = new List<string>();
                 var found = Launcher.Discover(new[] { root, root, Path.Combine(root, "eksik") }, warnings);
                 Check(found.Count == 1 && warnings.Count == 1, "Proje keşfi, kopya kök ve eksik klasör", log);
+                Check(Launcher.DefaultRoots(root).SequenceEqual(new[] { root }), "Projeler klasörü yokken varsayılan tarama", log);
+                string projects = Directory.CreateDirectory(Path.Combine(root, "Projeler")).FullName;
+                string nestedProject = Directory.CreateDirectory(Path.Combine(projects, "Ornek")).FullName;
+                File.WriteAllText(Path.Combine(nestedProject, "package.json"), "{}");
+                Check(Launcher.Discover(Launcher.DefaultRoots(root), new List<string>()).Any(item => item.Target == nestedProject),
+                    "Masaüstü Projeler klasöründe proje keşfi", log);
                 Entry entry = found.Single();
                 Check(entry.Url == "http://localhost:4137", "Yalnız yerel test adresi keşfi", log);
                 var profile = new Profile { Editor = editor, Roots = new[] { root }, Theme = "Açık", Compact = true };
@@ -47,11 +53,15 @@ namespace Tezgah
                 Check(appAction.Args == "/test" && appAction.Directory == folder, "Program argümanları ve çalışma klasörü", log);
                 profile.Entries.Add(app);
                 profile.Entries.Add(entry);
+                Check(Launcher.LastOpened(profile, app) == 0, "Açılmamış kayıt geçmişi", log);
+                profile.History[app.Id] = DateTime.UtcNow.Ticks;
                 string file = Path.Combine(root, "profil.json");
                 Launcher.Save(file, profile);
                 profile.Entries[0].Favorite = true;
                 Launcher.Save(file, profile);
                 var saved = Launcher.Load(file);
+                Check(Launcher.LastOpened(saved, app) == profile.History[app.Id] && Launcher.LastOpened(saved, entry) == 0,
+                    "Açılış geçmişi yeniden yüklemede korunuyor", log);
                 Check(saved.Entries[0].Favorite && saved.Entries[0].Category == "Araçlar" && saved.Theme == "Açık" &&
                     saved.Compact && !Launcher.Load(file + ".bak").Entries[0].Favorite,
                     "Yeniden yükleme, ayarlar ve önceki profil yedeği", log);

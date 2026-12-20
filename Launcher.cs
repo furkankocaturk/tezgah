@@ -47,7 +47,7 @@ namespace Tezgah
             Accent = "Kehribar";
             Sort = "Ada göre";
             Discover = true;
-            Roots = new[] { Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) };
+            Roots = Launcher.DefaultRoots(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
             Entries = new List<Entry>();
             Hidden = new List<string>();
             History = new Dictionary<string, long>();
@@ -96,6 +96,18 @@ namespace Tezgah
         static readonly string[] Extensions = { ".sln", ".slnx", ".csproj", ".vcxproj", ".uproject", ".xcodeproj" };
         static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
 
+        public static string[] DefaultRoots(string desktop)
+        {
+            string projects = Path.Combine(desktop, "Projeler");
+            return Directory.Exists(projects) ? new[] { desktop, projects } : new[] { desktop };
+        }
+
+        public static long LastOpened(Profile profile, Entry entry)
+        {
+            long ticks;
+            return profile.History != null && profile.History.TryGetValue(entry.Id, out ticks) ? ticks : 0;
+        }
+
         public static string FindEditor()
         {
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -114,6 +126,7 @@ namespace Tezgah
             var profile = Serializer.Deserialize<Profile>(File.ReadAllText(file));
             if (profile == null || profile.Entries == null || profile.Hidden == null || profile.Roots == null)
                 throw new InvalidDataException("Ayar dosyası okunamadı.");
+            if (profile.History == null) profile.History = new Dictionary<string, long>();
             return profile;
         }
 

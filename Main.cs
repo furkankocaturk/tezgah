@@ -57,7 +57,7 @@ namespace Tezgah
         bool synchronizing;
         int scanVersion;
 
-        static readonly string[] Filters = { "Tüm kayıtlar", "Favoriler", "Projeler", "Programlar", "Diğer hedefler" };
+        static readonly string[] Filters = { "Tüm kayıtlar", "Favoriler", "Son açılanlar", "Projeler", "Programlar", "Diğer hedefler" };
 
         [STAThread]
         public static int Main(string[] args)
@@ -77,7 +77,7 @@ namespace Tezgah
                 {
                     if (!mutex.WaitOne(0))
                     {
-                        MessageBox.Show("Tezgah zaten açık.", "Tezgah");
+                        MessageBox.Show("Proje Rampası zaten açık.", "Proje Rampası");
                         return 1;
                     }
                 }
@@ -90,7 +90,7 @@ namespace Tezgah
                 }
                 catch (Exception error)
                 {
-                    MessageBox.Show(error.Message + "\n\n" + root, "Tezgah açılamadı",
+                    MessageBox.Show(error.Message + "\n\n" + root, "Proje Rampası açılamadı",
                         MessageBoxButton.OK, MessageBoxImage.Error);
                     return 1;
                 }
@@ -217,6 +217,8 @@ namespace Tezgah
             int version = ++scanVersion;
             var roots = profile.Roots.ToArray();
             var warnings = new List<string>();
+            var refresh = Get<Button>("RefreshButton");
+            refresh.IsEnabled = false;
             SetStatus("Proje klasörleri taranıyor…");
             bool enabled = profile.Discover;
             try
@@ -231,6 +233,10 @@ namespace Tezgah
             catch (Exception error)
             {
                 if (version == scanVersion) SetStatus("Proje keşfi tamamlanamadı · " + error.Message);
+            }
+            finally
+            {
+                if (version == scanVersion) refresh.IsEnabled = true;
             }
         }
 
@@ -260,15 +266,15 @@ namespace Tezgah
             synchronizing = false;
             Get<TextBlock>("GroupLabel").Visibility = categoryNames.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
-            int filter = filters.SelectedIndex;
+            string filter = filters.SelectedItem as string;
             string query = search.Text.Trim();
             var visible = catalog.Where(item =>
                 (group == null || string.Equals(item.Category, group, StringComparison.CurrentCultureIgnoreCase)) &&
-                (filter != 1 || item.Favorite) && (filter != 2 || item.Kind == "Proje") &&
-                (filter != 3 || item.Kind == "Program") && (filter != 4 || (item.Kind != "Program" && item.Kind != "Proje")) &&
+                MatchesFilter(item, filter) &&
                 (query.Length == 0 || Launcher.Matches(item.Name, query) ||
                     Launcher.Matches(item.Target, query) || Launcher.Matches(item.Category, query)));
-            var order = profile.Sort == "Son açılanlar" ? visible.OrderByDescending(item => profile.History.ContainsKey(item.Id) ? profile.History[item.Id] : 0) :
+            var order = filter == "Son açılanlar" || profile.Sort == "Son açılanlar"
+                ? visible.OrderByDescending(item => Launcher.LastOpened(profile, item)) :
                 profile.Sort == "Türe göre" ? visible.OrderBy(item => item.Kind) : visible.OrderBy(item => item.Name);
             var rows = order.ThenBy(item => item.Name).Select(item => new Row(item, profile.Compact)).ToList();
 
@@ -276,9 +282,26 @@ namespace Tezgah
             entries.SelectedItem = rows.FirstOrDefault(row => row.Entry.Id == id) ?? rows.FirstOrDefault();
             if (entries.SelectedItem != null) entries.ScrollIntoView(entries.SelectedItem);
             Get<TextBlock>("Count").Text = rows.Count.ToString();
-            Get<TextBlock>("Section").Text = group ?? Filters[Math.Max(0, filter)];
-            Get<TextBlock>("Empty").Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            Get<TextBlock>("Section").Text = group ?? filter;
+            var empty = Get<TextBlock>("Empty");
+            empty.Text = query.Length > 0 ? "Eşleşen kayıt yok. Başka bir arama dene." :
+                filter == "Son açılanlar" ? "Henüz açılan kayıt yok. Açtığın kayıtlar burada görünür." :
+                "Bu görünümde kayıt yok.";
+            empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             UpdateDetails();
+        }
+
+        bool MatchesFilter(Entry item, string filter)
+        {
+            switch (filter)
+            {
+                case "Favoriler": return item.Favorite;
+                case "Son açılanlar": return Launcher.LastOpened(profile, item) > 0;
+                case "Projeler": return item.Kind == "Proje";
+                case "Programlar": return item.Kind == "Program";
+                case "Diğer hedefler": return item.Kind != "Program" && item.Kind != "Proje";
+                default: return true;
+            }
         }
 
         void UpdateDetails()
@@ -356,7 +379,7 @@ namespace Tezgah
             try { Launcher.Save(file, next); }
             catch (Exception error)
             {
-                MessageBox.Show(window, "Değişiklik kaydedilemedi.\n" + error.Message, "Tezgah",
+                MessageBox.Show(window, "Değişiklik kaydedilemedi.\n" + error.Message, "Proje Rampası",
                     MessageBoxButton.OK, MessageBoxImage.Error);
                 return false;
             }
